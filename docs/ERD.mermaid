@@ -1,0 +1,317 @@
+erDiagram
+    roles ||--o{ users : "has"
+    roles ||--o{ role_permissions : "grants"
+    permissions ||--o{ role_permissions : "in"
+    users |o--o{ audit_logs : "performs"
+    users ||--o{ payments : "receives"
+    users ||--o{ expenses : "records"
+    users |o--o{ bookings : "confirms"
+
+    customers ||--o{ customer_requests : "submits"
+    customers ||--o{ contracts : "signs"
+    customers ||--o{ subscriptions : "holds"
+    customers |o--o{ bookings : "books"
+    customers ||--o{ program_registrations : "registers"
+    customers ||--o{ invoices : "billed"
+
+    services ||--o{ packages : "offers"
+    services |o--o{ spaces : "prices"
+    packages |o--o{ customer_requests : "requested"
+    packages |o--o{ subscriptions : "based on"
+    packages |o--o{ bookings : "priced by"
+    contracts |o--o{ subscriptions : "covers"
+    subscriptions |o--o| subscriptions : "renewed from"
+
+    space_types ||--o{ spaces : "classifies"
+    spaces |o--o{ subscriptions : "assigned"
+    spaces ||--o{ bookings : "occupied by"
+    spaces |o--o{ program_sessions : "hosts"
+    subscriptions |o--o{ bookings : "generates"
+    program_sessions |o--o| bookings : "generates"
+
+    programs ||--o{ program_sessions : "has"
+    programs ||--o{ program_registrations : "has"
+    program_sessions ||--o{ session_attendance : "tracks"
+    program_registrations ||--o{ session_attendance : "attends"
+
+    invoices ||--o{ invoice_items : "contains"
+    invoices ||--o{ payments : "paid by"
+    subscriptions |o--o{ invoice_items : "billed in"
+    bookings |o--o{ invoice_items : "billed in"
+    program_registrations |o--o{ invoice_items : "billed in"
+    expense_categories ||--o{ expenses : "groups"
+
+    users {
+        bigint id PK
+        varchar full_name
+        varchar job_title
+        varchar phone
+        varchar email UK
+        varchar username UK
+        varchar password_hash
+        bigint role_id FK
+        boolean is_active
+        int failed_login_attempts
+        datetime locked_until
+        datetime last_login_at
+        datetime created_at
+        datetime updated_at
+    }
+    roles {
+        bigint id PK
+        varchar name UK
+        varchar description
+        boolean is_system
+    }
+    permissions {
+        bigint id PK
+        varchar code UK "module.action"
+        varchar module
+        varchar description
+    }
+    role_permissions {
+        bigint role_id PK, FK
+        bigint permission_id PK, FK
+    }
+    audit_logs {
+        bigint id PK
+        bigint user_id FK "nullable"
+        varchar action
+        varchar entity_type
+        bigint entity_id
+        json old_values
+        json new_values
+        varchar reason
+        varchar ip_address
+        datetime created_at
+    }
+    system_settings {
+        varchar setting_key PK
+        varchar setting_value
+        varchar description
+    }
+    number_sequences {
+        varchar seq_key PK "e.g. INV-2026"
+        bigint current_value
+    }
+    customers {
+        bigint id PK
+        varchar customer_code UK
+        varchar customer_type "INDIVIDUAL or COMPANY"
+        varchar full_name
+        varchar company_name
+        varchar id_number
+        varchar contact_person
+        varchar phone
+        varchar email
+        varchar address
+        text notes
+        boolean is_active
+        bigint created_by FK
+        datetime created_at
+        datetime updated_at
+    }
+    customer_requests {
+        bigint id PK
+        bigint customer_id FK
+        varchar request_type "SUBSCRIPTION or BOOKING or OTHER"
+        bigint package_id FK
+        text details
+        varchar status
+        bigint handled_by FK
+        datetime created_at
+        datetime updated_at
+    }
+    services {
+        bigint id PK
+        varchar name
+        varchar category "SPACE or PROGRAM or OTHER"
+        text description
+        boolean is_active
+    }
+    packages {
+        bigint id PK
+        bigint service_id FK
+        varchar name
+        varchar duration_unit "HOUR DAY WEEK MONTH ONE_TIME"
+        int duration_count
+        decimal price
+        text terms
+        boolean is_active
+        datetime created_at
+        datetime updated_at
+    }
+    contracts {
+        bigint id PK
+        varchar contract_number UK
+        bigint customer_id FK
+        varchar title
+        date start_date
+        date end_date
+        text terms_text
+        varchar file_path "PDF"
+        varchar status
+        bigint created_by FK
+        datetime created_at
+    }
+    subscriptions {
+        bigint id PK
+        bigint customer_id FK
+        bigint package_id FK
+        bigint contract_id FK
+        bigint space_id FK
+        int seats
+        date start_date
+        date end_date
+        varchar status
+        decimal price_snapshot
+        bigint renewed_from_id FK
+        varchar cancel_reason
+        bigint created_by FK
+        datetime created_at
+        datetime updated_at
+    }
+    space_types {
+        bigint id PK
+        varchar name UK
+        varchar booking_mode "EXCLUSIVE or PER_SEAT"
+        boolean is_active
+    }
+    spaces {
+        bigint id PK
+        varchar code UK
+        varchar name
+        bigint type_id FK
+        bigint service_id FK
+        int capacity
+        varchar status
+        varchar location
+        text description
+        datetime created_at
+    }
+    bookings {
+        bigint id PK
+        bigint space_id FK
+        bigint customer_id FK
+        varchar source "MANUAL or SUBSCRIPTION or PROGRAM"
+        bigint subscription_id FK
+        bigint program_session_id FK, UK
+        bigint package_id FK
+        varchar booking_type "HOURLY DAILY WEEKLY MONTHLY"
+        int units
+        datetime start_at
+        datetime end_at
+        int seats
+        varchar status
+        decimal price_snapshot
+        text notes
+        varchar cancel_reason
+        bigint confirmed_by FK
+        datetime confirmed_at
+        bigint created_by FK
+        datetime created_at
+        datetime updated_at
+    }
+    programs {
+        bigint id PK
+        varchar title
+        varchar program_type "COURSE WORKSHOP EVENT PROGRAM"
+        text description
+        date start_date
+        date end_date
+        int capacity "NULL means unlimited"
+        decimal fee "0 means free"
+        varchar instructor_name
+        varchar status
+        bigint created_by FK
+        datetime created_at
+        datetime updated_at
+    }
+    program_sessions {
+        bigint id PK
+        bigint program_id FK
+        varchar title
+        datetime start_at
+        datetime end_at
+        bigint space_id FK
+        varchar status "ACTIVE or CANCELLED"
+        varchar cancel_reason
+    }
+    program_registrations {
+        bigint id PK
+        bigint program_id FK
+        bigint customer_id FK
+        varchar status
+        decimal fee_amount
+        datetime registered_at
+        bigint created_by FK
+    }
+    session_attendance {
+        bigint id PK
+        bigint session_id FK
+        bigint registration_id FK
+        boolean attended
+        bigint marked_by FK
+        datetime marked_at
+    }
+    invoices {
+        bigint id PK
+        varchar invoice_number UK
+        bigint customer_id FK
+        date issue_date
+        date due_date
+        decimal subtotal
+        decimal tax_rate
+        decimal tax_amount
+        decimal total_amount
+        decimal paid_amount "net paid, same transaction"
+        varchar status
+        varchar void_reason
+        bigint voided_by FK
+        datetime voided_at
+        text notes
+        bigint created_by FK
+        datetime created_at
+    }
+    invoice_items {
+        bigint id PK
+        bigint invoice_id FK
+        varchar description
+        decimal quantity
+        decimal unit_price
+        decimal line_total
+        bigint subscription_id FK
+        bigint booking_id FK
+        bigint registration_id FK
+    }
+    payments {
+        bigint id PK
+        varchar receipt_number UK
+        bigint invoice_id FK
+        varchar payment_type "PAYMENT or REFUND"
+        decimal amount
+        varchar payment_method "CASH BANK_TRANSFER OTHER"
+        varchar reference_no
+        datetime paid_at
+        text notes
+        bigint received_by FK
+        datetime created_at
+    }
+    expense_categories {
+        bigint id PK
+        varchar name UK
+        boolean is_active
+    }
+    expenses {
+        bigint id PK
+        bigint category_id FK
+        date expense_date
+        decimal amount
+        varchar description
+        varchar payment_method
+        varchar reference_no
+        varchar status "ACTIVE or VOID"
+        varchar void_reason
+        bigint created_by FK
+        datetime created_at
+    }
