@@ -16,6 +16,18 @@ export default function Login() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
+  const redirectByRole = (roleName) => {
+    if (roleName === 'Admin') {
+      navigate('/admin/dashboard');
+    } else if (roleName === 'Accountant') {
+      navigate('/admin/billing');
+    } else if (roleName === 'Receptionist') {
+      navigate('/admin/bookings');
+    } else {
+      navigate('/admin/dashboard');
+    }
+  };
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
@@ -37,7 +49,7 @@ export default function Login() {
         if (user) {
           localStorage.setItem('alamal_user', JSON.stringify(user));
         }
-        navigate('/admin/users');
+        redirectByRole(user?.role?.name);
       } else {
         setError(isRTL ? 'استجابة غير متوقعة من الخادم' : 'Unexpected server response');
       }
@@ -64,7 +76,7 @@ export default function Login() {
           }
           localStorage.setItem('alamal_token', 'demo-offline-token');
           localStorage.setItem('alamal_user', JSON.stringify(foundUser));
-          navigate(foundUser.role?.name === 'Admin' ? '/admin/users' : '/admin/dashboard');
+          redirectByRole(foundUser.role?.name);
           return;
         }
 
@@ -73,11 +85,11 @@ export default function Login() {
             full_name: 'محمد المنشلين',
             email: 'admin@alamalhub.org',
             role: { name: 'Admin' },
-            permissions: ['users.view', 'users.create', 'users.update', 'roles.manage'],
+            permissions: ['*'],
           };
           localStorage.setItem('alamal_token', 'demo-offline-token');
           localStorage.setItem('alamal_user', JSON.stringify(defaultAdmin));
-          navigate('/admin/users');
+          navigate('/admin/dashboard');
           return;
         }
 

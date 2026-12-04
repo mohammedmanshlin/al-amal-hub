@@ -25,6 +25,43 @@ const DEFAULT_ROLES = [
   { id: 4, name: 'Receptionist' },
 ];
 
+const ROLE_AUTO_PERMISSIONS = {
+  1: ['*'], // Admin - مدير النظام
+  2: [
+    'dashboard.view',
+    'customers.view',
+    'customers.create',
+    'customers.update',
+    'subscriptions.view',
+    'spaces.view',
+    'spaces.create',
+    'bookings.view',
+    'bookings.create',
+    'bookings.confirm',
+    'programs.view',
+    'reports_operational.view',
+  ], // Operations Manager - مدير العمليات
+  3: [
+    'dashboard.view',
+    'customers.view',
+    'subscriptions.view',
+    'invoices.view',
+    'invoices.create',
+    'payments.create',
+    'expenses.create',
+    'reports_financial.view',
+  ], // Accountant - محاسب
+  4: [
+    'dashboard.view',
+    'customers.view',
+    'customers.create',
+    'spaces.view',
+    'bookings.view',
+    'bookings.create',
+    'programs.view',
+  ], // Receptionist - موظف استقبال
+};
+
 const INITIAL_DEMO_USERS = [
   {
     id: 1,
@@ -35,6 +72,7 @@ const INITIAL_DEMO_USERS = [
     username: 'mohammed.it',
     role_id: 1,
     role: { id: 1, name: 'Admin' },
+    permissions: ['*'],
     is_active: true,
     last_login_at: '2026-12-04 22:30:00',
   },
@@ -47,6 +85,7 @@ const INITIAL_DEMO_USERS = [
     username: 'abdulilah',
     role_id: 2,
     role: { id: 2, name: 'Operations Manager' },
+    permissions: ROLE_AUTO_PERMISSIONS[2],
     is_active: true,
     last_login_at: '2026-12-04 19:15:00',
   },
@@ -82,7 +121,6 @@ export default function Users() {
   const [newPassword, setNewPassword] = useState('');
   const [resetLoading, setResetLoading] = useState(false);
 
-  // دالة مساعدة لحفظ المستخدمين في المتصفح أثناء وضع المعاينة
   const saveDemoUsers = (updatedList) => {
     setUsers(updatedList);
     localStorage.setItem('alamal_demo_users', JSON.stringify(updatedList));
@@ -99,7 +137,6 @@ export default function Users() {
       setRoles(rolesRes.data.data || rolesRes.data);
       setIsOfflineDemo(false);
     } catch {
-      // قراءة الحسابات المحفوظة في المتصفح إن وجدت
       const saved = JSON.parse(localStorage.getItem('alamal_demo_users') || 'null');
       if (saved && Array.isArray(saved)) {
         setUsers(saved);
@@ -157,10 +194,12 @@ export default function Users() {
     try {
       if (isOfflineDemo) {
         const selectedRole = roles.find((r) => String(r.id) === String(formData.role_id));
+        const assignedPermissions = ROLE_AUTO_PERMISSIONS[Number(formData.role_id)] || [];
+
         if (editingUser) {
           const updated = users.map((u) =>
             u.id === editingUser.id
-              ? { ...u, ...formData, role: selectedRole || u.role }
+              ? { ...u, ...formData, role: selectedRole || u.role, permissions: assignedPermissions }
               : u
           );
           saveDemoUsers(updated);
@@ -169,6 +208,7 @@ export default function Users() {
             id: Date.now(),
             ...formData,
             role: selectedRole || { id: formData.role_id, name: 'Receptionist' },
+            permissions: assignedPermissions,
             last_login_at: null,
           };
           saveDemoUsers([newUser, ...users]);
