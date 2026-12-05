@@ -40,6 +40,10 @@ const translations = {
     arabicLabel: 'العربية (الافتراضية)',
     englishLabel: 'English (الإنجليزية بالكامل)',
     roleNames: {
+      SYS_ADMIN: 'مدير النظام',
+      MANAGEMENT: 'الإدارة العليا',
+      OPERATIONS: 'إدارة العمليات والتشغيل',
+      FINANCE: 'الإدارة المالية والمحاسبة',
       Admin: 'مدير النظام',
       'Operations Manager': 'مدير العمليات',
       Accountant: 'محاسب',
@@ -85,6 +89,10 @@ const translations = {
     arabicLabel: 'العربية (Arabic)',
     englishLabel: 'English (Full English UI)',
     roleNames: {
+      SYS_ADMIN: 'System Administrator',
+      MANAGEMENT: 'Management',
+      OPERATIONS: 'Operations',
+      FINANCE: 'Finance & Accounting',
       Admin: 'System Admin',
       'Operations Manager': 'Operations Manager',
       Accountant: 'Accountant',
@@ -108,7 +116,8 @@ export function LanguageProvider({ children }) {
 
   const translateRole = (roleName) => {
     if (!roleName) return lang === 'ar' ? 'غير محدد' : 'Unassigned';
-    return t.roleNames[roleName] || roleName;
+    const key = typeof roleName === 'object' ? roleName.name : roleName;
+    return t.roleNames[key] || t.roleNames[String(key).toUpperCase()] || key;
   };
 
   return (

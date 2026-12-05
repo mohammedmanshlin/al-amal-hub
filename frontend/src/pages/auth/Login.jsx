@@ -1,9 +1,20 @@
 import { useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
-import { Lock, Mail, Eye, EyeOff, Sun, Moon, ArrowLeft } from 'lucide-react';
+import { Lock, User, Eye, EyeOff, Sun, Moon, ArrowLeft } from 'lucide-react';
 import { useTheme } from '../../context/ThemeContext';
 import { useLanguage } from '../../context/LanguageContext';
+import { ROUTE_KEYS } from '../../config/routesMap';
 import api from '../../api/axios';
+
+const extractRoleCode = (user) => {
+  const raw =
+    user?.role?.name ||
+    user?.role?.code ||
+    (typeof user?.role === 'string' ? user.role : '') ||
+    user?.role_name ||
+    '';
+  return String(raw).toUpperCase().trim();
+};
 
 export default function Login() {
   const { isDark, toggleTheme } = useTheme();
@@ -16,15 +27,14 @@ export default function Login() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
-  const redirectByRole = (roleName) => {
-    if (roleName === 'Admin') {
-      navigate('/admin/dashboard');
-    } else if (roleName === 'Accountant') {
-      navigate('/admin/billing');
-    } else if (roleName === 'Receptionist') {
-      navigate('/admin/bookings');
+  const redirectByRole = (user) => {
+    const roleCode = extractRoleCode(user);
+    if (roleCode.includes('FINANCE') || roleCode.includes('ACCOUNT')) {
+      navigate(ROUTE_KEYS.BILLING, { replace: true });
+    } else if (roleCode.includes('OPERAT') || roleCode.includes('RECEPT')) {
+      navigate(ROUTE_KEYS.BOOKINGS, { replace: true });
     } else {
-      navigate('/admin/dashboard');
+      navigate(ROUTE_KEYS.DASHBOARD, { replace: true });
     }
   };
 
@@ -34,76 +44,50 @@ export default function Login() {
     setLoading(true);
 
     try {
-      const response = await api.post('/auth/login', {
-        email: loginInput,
-        login: loginInput,
+      const trimmed = loginInput.trim();
+      const payloadData = {
+        username: trimmed,
+        ...(trimmed.includes('@') ? { email: trimmed } : {}),
         password,
-      });
+      };
 
-      const payload = response.data?.data || response.data;
+      const response = await api.post('/auth/login', payloadData);
+      const payload = response.data?.data ?? response.data ?? {};
       const token = payload?.token || payload?.access_token;
-      const user = payload?.user;
+      const user = payload?.user || payload?.data?.user || null;
 
-      if (token) {
-        localStorage.setItem('alamal_token', token);
-        if (user) {
-          localStorage.setItem('alamal_user', JSON.stringify(user));
-        }
-        redirectByRole(user?.role?.name);
-      } else {
-        setError(isRTL ? 'استجابة غير متوقعة من الخادم' : 'Unexpected server response');
-      }
-    } catch (err) {
-      if (!err.response) {
-        const input = loginInput.trim().toLowerCase();
-        const savedUsers = JSON.parse(localStorage.getItem('alamal_demo_users') || '[]');
-
-        const foundUser = savedUsers.find(
-          (u) =>
-            u.username?.toLowerCase() === input ||
-            u.email?.toLowerCase() === input
-        );
-
-        if (foundUser) {
-          if (!foundUser.is_active) {
-            setError(
-              isRTL
-                ? 'هذا الحساب موقوف حالياً، تواصل مع مدير النظام'
-                : 'This account is suspended. Contact system admin.'
-            );
-            setLoading(false);
-            return;
-          }
-          localStorage.setItem('alamal_token', 'demo-offline-token');
-          localStorage.setItem('alamal_user', JSON.stringify(foundUser));
-          redirectByRole(foundUser.role?.name);
-          return;
-        }
-
-        if (input === 'mohammed.it' || input === 'admin@alamalhub.org') {
-          const defaultAdmin = {
-            full_name: 'محمد المنشلين',
-            email: 'admin@alamalhub.org',
-            role: { name: 'Admin' },
-            permissions: ['*'],
-          };
-          localStorage.setItem('alamal_token', 'demo-offline-token');
-          localStorage.setItem('alamal_user', JSON.stringify(defaultAdmin));
-          navigate('/admin/dashboard');
-          return;
-        }
-
+      if (!token) {
         setError(
           isRTL
-            ? 'اسم المستخدم أو البريد الإلكتروني غير مسجّل'
-            : 'Username or email is not registered'
+            ? 'لم يتم استلام رمز الدخول من الخادم'
+            : 'Authentication token was not returned by the server'
         );
-        setLoading(false);
         return;
       }
 
+      localStorage.setItem('alamal_token', token);
+      if (user) {
+        localStorage.setItem('alamal_user', JSON.stringify(user));
+      } else {
+        localStorage.removeItem('alamal_user');
+      }
+
+      redirectByRole(user);
+    } catch (err) {
+      if (!err.response) {
+        setError(
+          isRTL
+            ? 'تعذر الاتصال بالخادم، تأكد من تشغيل سيرفر Laravel'
+            : 'Unable to reach Laravel server'
+        );
+        return;
+      }
+
+      const errs = err.response?.data?.errors;
+      const details = errs ? Object.values(errs).flat().join(' - ') : '';
       setError(
-        err.response?.data?.message ||
+        details ||
+          err.response?.data?.message ||
           (isRTL
             ? 'بيانات الدخول غير صحيحة، يرجى المحاولة مرة أخرى'
             : 'Invalid credentials, please try again')
@@ -114,12 +98,12 @@ export default function Login() {
   };
 
   return (
-    <div className="min-h-screen flex flex-col justify-between bg-hub-light dark:bg-hub-dark px-4 py-6 transition-colors duration-300">
+    <div className="min-h-screen flex flex-col justify-between bg-hub-light dark:bg-hub-dark px-3 sm:px-6 py-4 sm:py-6 transition-colors duration-300">
       <div className="max-w-6xl w-full mx-auto flex justify-end">
         <button
           type="button"
           onClick={toggleTheme}
-          className="flex items-center gap-2 px-4 py-2 rounded-xl bg-white dark:bg-hub-card border border-zinc-200 dark:border-zinc-800 text-sm font-medium text-zinc-700 dark:text-zinc-200 shadow-sm hover:border-brand-500 transition cursor-pointer"
+          className="flex items-center gap-2 px-3.5 py-2 rounded-xl bg-white dark:bg-hub-card border border-zinc-200 dark:border-zinc-800 text-xs sm:text-sm font-medium text-zinc-700 dark:text-zinc-200 shadow-sm hover:border-brand-500 transition cursor-pointer"
         >
           {isDark ? (
             <>
@@ -135,48 +119,51 @@ export default function Login() {
         </button>
       </div>
 
-      <div className="w-full max-w-md mx-auto my-auto">
-        <div className="bg-white dark:bg-hub-card rounded-2xl shadow-xl shadow-zinc-200/60 dark:shadow-none border border-zinc-200/80 dark:border-zinc-800 p-8">
-          <div className="flex flex-col items-center mb-7">
+      <div className="w-full max-w-md mx-auto my-auto py-4">
+        <div className="bg-white dark:bg-hub-card rounded-2xl shadow-xl shadow-zinc-200/60 dark:shadow-none border border-zinc-200/80 dark:border-zinc-800 p-5 sm:p-8">
+          <div className="flex flex-col items-center mb-6">
             <img
               src={isDark ? '/images/logo-dark.jpeg' : '/images/logo-light.jpeg'}
               alt="ALAMAL HUB"
-              className="h-28 object-contain rounded-xl mb-3"
+              className="h-20 sm:h-28 object-contain rounded-xl mb-3"
             />
-            <p className="text-sm text-zinc-500 dark:text-zinc-400">
+            <p className="text-xs sm:text-sm text-zinc-500 dark:text-zinc-400 text-center">
               {lang === 'ar'
-                ? 'بوابة الإدارة والتشغيل لحاضنة الأعمال'
-                : 'Business Incubator Operations Portal'}
+                ? 'بوابة الإدارة والتشغيل لمركز الأعمال والريادة'
+                : 'Business & Venture Operations Portal'}
             </p>
           </div>
 
           {error && (
-            <div className="mb-5 p-3 rounded-xl bg-red-500/10 border border-red-500/30 text-red-600 dark:text-red-400 text-sm text-center">
+            <div className="mb-4 p-3 rounded-xl bg-red-500/10 border border-red-500/30 text-red-600 dark:text-red-400 text-xs sm:text-sm text-center">
               {error}
             </div>
           )}
 
-          <form onSubmit={handleSubmit} className="space-y-5">
+          <form onSubmit={handleSubmit} className="space-y-4 sm:space-y-5">
             <div>
-              <label className="block text-sm font-semibold text-zinc-700 dark:text-zinc-300 mb-1.5">
-                {lang === 'ar' ? 'البريد الإلكتروني أو اسم المستخدم' : 'Email or Username'}
+              <label className="block text-xs sm:text-sm font-semibold text-zinc-700 dark:text-zinc-300 mb-1.5">
+                {lang === 'ar' ? 'اسم المستخدم أو البريد الإلكتروني' : 'Username or Email'}
               </label>
               <div className="relative">
-                <Mail className={`w-5 h-5 text-zinc-400 absolute ${isRTL ? 'right-3.5' : 'left-3.5'} top-1/2 -translate-y-1/2`} />
+                <User
+                  className={`w-5 h-5 text-zinc-400 absolute ${isRTL ? 'right-3.5' : 'left-3.5'} top-1/2 -translate-y-1/2`}
+                />
                 <input
                   type="text"
+                  name="username"
+                  autoComplete="username"
                   required
                   value={loginInput}
                   onChange={(e) => setLoginInput(e.target.value)}
-                  placeholder="admin@alamalhub.org"
-                  className={`w-full ${isRTL ? 'pr-11 pl-4' : 'pl-11 pr-4'} py-2.5 rounded-xl bg-hub-light dark:bg-zinc-900 border border-zinc-300 dark:border-zinc-700 text-zinc-900 dark:text-zinc-100 placeholder-zinc-400 focus:outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20 transition`}
+                  className={`w-full ${isRTL ? 'pr-11 pl-4' : 'pl-11 pr-4'} py-2.5 rounded-xl bg-hub-light dark:bg-zinc-900 border border-zinc-300 dark:border-zinc-700 text-sm text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20 transition`}
                 />
               </div>
             </div>
 
             <div>
               <div className="flex items-center justify-between mb-1.5">
-                <label className="text-sm font-semibold text-zinc-700 dark:text-zinc-300">
+                <label className="text-xs sm:text-sm font-semibold text-zinc-700 dark:text-zinc-300">
                   {lang === 'ar' ? 'كلمة المرور' : 'Password'}
                 </label>
                 <Link
@@ -187,14 +174,17 @@ export default function Login() {
                 </Link>
               </div>
               <div className="relative">
-                <Lock className={`w-5 h-5 text-zinc-400 absolute ${isRTL ? 'right-3.5' : 'left-3.5'} top-1/2 -translate-y-1/2`} />
+                <Lock
+                  className={`w-5 h-5 text-zinc-400 absolute ${isRTL ? 'right-3.5' : 'left-3.5'} top-1/2 -translate-y-1/2`}
+                />
                 <input
                   type={showPassword ? 'text' : 'password'}
+                  name="password"
+                  autoComplete="current-password"
                   required
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  placeholder="••••••••"
-                  className="w-full pr-11 pl-11 py-2.5 rounded-xl bg-hub-light dark:bg-zinc-900 border border-zinc-300 dark:border-zinc-700 text-zinc-900 dark:text-zinc-100 placeholder-zinc-400 focus:outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20 transition"
+                  className="w-full pr-11 pl-11 py-2.5 rounded-xl bg-hub-light dark:bg-zinc-900 border border-zinc-300 dark:border-zinc-700 text-sm text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20 transition"
                 />
                 <button
                   type="button"
@@ -209,19 +199,25 @@ export default function Login() {
             <button
               type="submit"
               disabled={loading}
-              className="w-full py-3 px-4 rounded-xl bg-brand-500 hover:bg-brand-600 active:scale-[0.99] text-zinc-950 font-bold text-base shadow-lg shadow-brand-500/20 flex items-center justify-center gap-2 transition cursor-pointer disabled:opacity-60"
+              className="w-full py-3 px-4 rounded-xl bg-brand-500 hover:bg-brand-600 active:scale-[0.99] text-zinc-950 font-bold text-sm sm:text-base shadow-lg shadow-brand-500/20 flex items-center justify-center gap-2 transition cursor-pointer disabled:opacity-60"
             >
               <span>
                 {loading
-                  ? lang === 'ar' ? 'جاري التحقق...' : 'Verifying...'
-                  : lang === 'ar' ? 'تسجيل الدخول' : 'Sign In'}
+                  ? lang === 'ar'
+                    ? 'جاري التحقق...'
+                    : 'Verifying...'
+                  : lang === 'ar'
+                  ? 'تسجيل الدخول'
+                  : 'Sign In'}
               </span>
-              {!loading && <ArrowLeft className={`w-5 h-5 ${!isRTL ? 'rotate-180' : ''}`} />}
+              {!loading && (
+                <ArrowLeft className={`w-5 h-5 ${!isRTL ? 'rotate-180' : ''}`} />
+              )}
             </button>
           </form>
 
           <div className="mt-6 pt-5 border-t border-zinc-200 dark:border-zinc-800 text-center">
-            <p className="text-sm text-zinc-600 dark:text-zinc-400">
+            <p className="text-xs sm:text-sm text-zinc-600 dark:text-zinc-400">
               {lang === 'ar' ? 'ليس لديك حساب بعد؟ ' : "Don't have an account? "}
               <Link
                 to="/register"

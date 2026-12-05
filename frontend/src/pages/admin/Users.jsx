@@ -19,16 +19,36 @@ import api from '../../api/axios';
 import { useLanguage } from '../../context/LanguageContext';
 
 const DEFAULT_ROLES = [
-  { id: 1, name: 'Admin' },
-  { id: 2, name: 'Operations Manager' },
-  { id: 3, name: 'Accountant' },
-  { id: 4, name: 'Receptionist' },
+  { id: 1, name: 'SYS_ADMIN' },
+  { id: 2, name: 'MANAGEMENT' },
+  { id: 3, name: 'OPERATIONS' },
+  { id: 4, name: 'FINANCE' },
 ];
 
 const ROLE_AUTO_PERMISSIONS = {
-  1: ['*'], // Admin - مدير النظام
+  1: ['*'],
   2: [
-    'dashboard.view',
+    'dashboard.operational',
+    'dashboard.financial',
+    'customers.view',
+    'customers.create',
+    'customers.update',
+    'subscriptions.view',
+    'spaces.view',
+    'spaces.create',
+    'bookings.view',
+    'bookings.create',
+    'bookings.confirm',
+    'programs.view',
+    'invoices.view',
+    'payments.view',
+    'expenses.view',
+    'reports_operational.view',
+    'reports_financial.view',
+    'audit.view',
+  ],
+  3: [
+    'dashboard.operational',
     'customers.view',
     'customers.create',
     'customers.update',
@@ -40,56 +60,49 @@ const ROLE_AUTO_PERMISSIONS = {
     'bookings.confirm',
     'programs.view',
     'reports_operational.view',
-  ], // Operations Manager - مدير العمليات
-  3: [
-    'dashboard.view',
+  ],
+  4: [
+    'dashboard.financial',
     'customers.view',
     'subscriptions.view',
     'invoices.view',
     'invoices.create',
+    'payments.view',
     'payments.create',
+    'expenses.view',
     'expenses.create',
     'reports_financial.view',
-  ], // Accountant - محاسب
-  4: [
-    'dashboard.view',
-    'customers.view',
-    'customers.create',
-    'spaces.view',
-    'bookings.view',
-    'bookings.create',
-    'programs.view',
-  ], // Receptionist - موظف استقبال
+  ],
 };
 
 const INITIAL_DEMO_USERS = [
   {
     id: 1,
-    full_name: 'محمد المنشلين',
-    job_title: 'مسؤول تقنية المعلومات',
+    full_name: 'محمد أحمد المنشلين',
+    job_title: 'مدير النظام',
     phone: '777000111',
-    email: 'admin@alamalhub.org',
-    username: 'mohammed.it',
+    email: 'admin@alamalhub.local',
+    username: 'محمد_أحمد_المنشلين',
     role_id: 1,
-    role: { id: 1, name: 'Admin' },
+    role: { id: 1, name: 'SYS_ADMIN' },
     permissions: ['*'],
     is_active: true,
-    last_login_at: '2026-12-04 22:30:00',
-  },
-  {
-    id: 2,
-    full_name: 'عبدالإله كميت',
-    job_title: 'مدير العمليات',
-    phone: '777222333',
-    email: 'ops@alamalhub.org',
-    username: 'abdulilah',
-    role_id: 2,
-    role: { id: 2, name: 'Operations Manager' },
-    permissions: ROLE_AUTO_PERMISSIONS[2],
-    is_active: true,
-    last_login_at: '2026-12-04 19:15:00',
+    last_login_at: null,
   },
 ];
+
+const hasThreeNameParts = (name) =>
+  String(name || '')
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean).length >= 3;
+
+const buildUsernameFromFullName = (fullName) =>
+  String(fullName || '')
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean)
+    .join('_');
 
 export default function Users() {
   const { t, translateRole, isRTL } = useLanguage();
@@ -113,6 +126,7 @@ export default function Users() {
     email: '',
     username: '',
     password: '',
+    password_confirmation: '',
     role_id: '',
     is_active: true,
   });
@@ -133,8 +147,10 @@ export default function Users() {
         api.get('/users'),
         api.get('/roles'),
       ]);
-      setUsers(usersRes.data.data || usersRes.data);
-      setRoles(rolesRes.data.data || rolesRes.data);
+      const usersList = usersRes.data?.data || usersRes.data || [];
+      const rolesList = rolesRes.data?.data || rolesRes.data || [];
+      setUsers(Array.isArray(usersList) ? usersList : []);
+      setRoles(Array.isArray(rolesList) && rolesList.length > 0 ? rolesList : DEFAULT_ROLES);
       setIsOfflineDemo(false);
     } catch {
       const saved = JSON.parse(localStorage.getItem('alamal_demo_users') || 'null');
@@ -154,6 +170,14 @@ export default function Users() {
     fetchData();
   }, []);
 
+  const handleFullNameChange = (value) => {
+    setFormData((prev) => ({
+      ...prev,
+      full_name: value,
+      username: buildUsernameFromFullName(value),
+    }));
+  };
+
   const openCreateModal = () => {
     setEditingUser(null);
     setFormErrors({});
@@ -164,6 +188,7 @@ export default function Users() {
       email: '',
       username: '',
       password: '',
+      password_confirmation: '',
       role_id: roles[0]?.id || 1,
       is_active: true,
     });
@@ -178,8 +203,9 @@ export default function Users() {
       job_title: user.job_title || '',
       phone: user.phone || '',
       email: user.email || '',
-      username: user.username || '',
+      username: user.username || buildUsernameFromFullName(user.full_name),
       password: '',
+      password_confirmation: '',
       role_id: user.role_id || user.role?.id || 1,
       is_active: Boolean(user.is_active),
     });
@@ -189,25 +215,50 @@ export default function Users() {
   const handleSaveUser = async (e) => {
     e.preventDefault();
     setFormErrors({});
+
+    const cleanedFullName = formData.full_name.trim().replace(/\s+/g, ' ');
+    if (!hasThreeNameParts(cleanedFullName)) {
+      setFormErrors({
+        full_name: [
+          isRTL
+            ? 'يرجى إدخال الاسم الثلاثي كاملاً (الاسم الأول، اسم الأب، واللقب/العائلة).'
+            : 'Please enter the full three-part name.',
+        ],
+      });
+      return;
+    }
+
+    const finalUsername = (formData.username || '').trim() || buildUsernameFromFullName(cleanedFullName);
+    const normalizedPayload = {
+      ...formData,
+      full_name: cleanedFullName,
+      username: finalUsername,
+    };
+
     setSubmitting(true);
 
     try {
       if (isOfflineDemo) {
-        const selectedRole = roles.find((r) => String(r.id) === String(formData.role_id));
-        const assignedPermissions = ROLE_AUTO_PERMISSIONS[Number(formData.role_id)] || [];
+        const selectedRole = roles.find((r) => String(r.id) === String(normalizedPayload.role_id));
+        const assignedPermissions = ROLE_AUTO_PERMISSIONS[Number(normalizedPayload.role_id)] || [];
 
         if (editingUser) {
           const updated = users.map((u) =>
             u.id === editingUser.id
-              ? { ...u, ...formData, role: selectedRole || u.role, permissions: assignedPermissions }
+              ? {
+                  ...u,
+                  ...normalizedPayload,
+                  role: selectedRole || u.role,
+                  permissions: assignedPermissions,
+                }
               : u
           );
           saveDemoUsers(updated);
         } else {
           const newUser = {
             id: Date.now(),
-            ...formData,
-            role: selectedRole || { id: formData.role_id, name: 'Receptionist' },
+            ...normalizedPayload,
+            role: selectedRole || { id: normalizedPayload.role_id, name: 'OPERATIONS' },
             permissions: assignedPermissions,
             last_login_at: null,
           };
@@ -218,11 +269,16 @@ export default function Users() {
       }
 
       if (editingUser) {
-        const payload = { ...formData };
+        const payload = { ...normalizedPayload };
         delete payload.password;
+        delete payload.password_confirmation;
         await api.put(`/users/${editingUser.id}`, payload);
       } else {
-        await api.post('/users', formData);
+        const payload = {
+          ...normalizedPayload,
+          password_confirmation: normalizedPayload.password_confirmation || normalizedPayload.password,
+        };
+        await api.post('/users', payload);
       }
 
       await fetchData();
@@ -263,6 +319,7 @@ export default function Users() {
       if (!isOfflineDemo) {
         await api.post(`/users/${resetModalUser.id}/reset-password`, {
           password: newPassword,
+          password_confirmation: newPassword,
         });
       }
       setResetModalUser(null);
@@ -370,7 +427,7 @@ export default function Users() {
                     </td>
 
                     <td className="py-4 px-5">
-                      <p className="font-semibold text-zinc-800 dark:text-zinc-200" dir="ltr">@{user.username}</p>
+                      <p className="font-semibold text-zinc-800 dark:text-zinc-200">{user.username}</p>
                       <p className="text-xs text-zinc-500">{user.email}</p>
                     </td>
 
@@ -434,7 +491,6 @@ export default function Users() {
         </div>
       </div>
 
-      {/* نافذة إضافة / تعديل مستخدم */}
       {isModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
           <div className="bg-white dark:bg-hub-card w-full max-w-lg rounded-2xl border border-zinc-200 dark:border-zinc-800 shadow-2xl overflow-hidden">
@@ -450,27 +506,42 @@ export default function Users() {
             </div>
 
             <form onSubmit={handleSaveUser} className="p-6 space-y-4 max-h-[80vh] overflow-y-auto">
+              {(formErrors.general || Object.keys(formErrors).length > 0) && (
+                <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/30 text-red-600 dark:text-red-400 text-xs space-y-1">
+                  {formErrors.general && <p>{formErrors.general}</p>}
+                  {Object.entries(formErrors)
+                    .filter(([key]) => key !== 'general')
+                    .map(([key, msgs]) => (
+                      <p key={key}>{Array.isArray(msgs) ? msgs.join(' - ') : msgs}</p>
+                    ))}
+                </div>
+              )}
+
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div className="sm:col-span-2">
-                  <label className="block text-xs font-bold mb-1">{isRTL ? 'الاسم الكامل *' : 'Full Name *'}</label>
+                  <label className="block text-xs font-bold mb-1">
+                    {isRTL ? 'الاسم الثلاثي *' : 'Full Name (3 parts) *'}
+                  </label>
                   <div className="relative">
                     <User className={`w-4 h-4 text-zinc-400 absolute ${isRTL ? 'right-3' : 'left-3'} top-1/2 -translate-y-1/2`} />
                     <input
                       type="text"
                       required
                       value={formData.full_name}
-                      onChange={(e) => setFormData({ ...formData, full_name: e.target.value })}
+                      onChange={(e) => handleFullNameChange(e.target.value)}
+                      placeholder={isRTL ? 'مثال: محمد أحمد علي' : 'e.g. Mohammed Ahmed Ali'}
                       className={`w-full ${isRTL ? 'pr-9 pl-3' : 'pl-9 pr-3'} py-2 rounded-xl bg-hub-light dark:bg-zinc-900 border border-zinc-300 dark:border-zinc-700 text-sm focus:outline-none focus:border-brand-500`}
                     />
                   </div>
                 </div>
 
                 <div>
-                  <label className="block text-xs font-bold mb-1">{isRTL ? 'اسم المستخدم *' : 'Username *'}</label>
+                  <label className="block text-xs font-bold mb-1">
+                    {isRTL ? 'اسم الدخول *' : 'Login Username *'}
+                  </label>
                   <input
                     type="text"
                     required
-                    dir="ltr"
                     value={formData.username}
                     onChange={(e) => setFormData({ ...formData, username: e.target.value })}
                     className="w-full px-3 py-2 rounded-xl bg-hub-light dark:bg-zinc-900 border border-zinc-300 dark:border-zinc-700 text-sm focus:outline-none focus:border-brand-500"
@@ -534,20 +605,37 @@ export default function Users() {
                 </div>
 
                 {!editingUser && (
-                  <div className="sm:col-span-2">
-                    <label className="block text-xs font-bold mb-1">{isRTL ? 'كلمة المرور (8 خانات فأكثر) *' : 'Password (min 8 chars) *'}</label>
-                    <div className="relative">
-                      <Lock className={`w-4 h-4 text-zinc-400 absolute ${isRTL ? 'right-3' : 'left-3'} top-1/2 -translate-y-1/2`} />
-                      <input
-                        type="password"
-                        required
-                        minLength={8}
-                        value={formData.password}
-                        onChange={(e) => setFormData({ ...formData, password: e.target.value })}
-                        className={`w-full ${isRTL ? 'pr-9 pl-3' : 'pl-9 pr-3'} py-2 rounded-xl bg-hub-light dark:bg-zinc-900 border border-zinc-300 dark:border-zinc-700 text-sm focus:outline-none focus:border-brand-500`}
-                      />
+                  <>
+                    <div>
+                      <label className="block text-xs font-bold mb-1">{isRTL ? 'كلمة المرور (8 خانات فأكثر) *' : 'Password (min 8 chars) *'}</label>
+                      <div className="relative">
+                        <Lock className={`w-4 h-4 text-zinc-400 absolute ${isRTL ? 'right-3' : 'left-3'} top-1/2 -translate-y-1/2`} />
+                        <input
+                          type="password"
+                          required
+                          minLength={8}
+                          value={formData.password}
+                          onChange={(e) => setFormData({ ...formData, password: e.target.value })}
+                          className={`w-full ${isRTL ? 'pr-9 pl-3' : 'pl-9 pr-3'} py-2 rounded-xl bg-hub-light dark:bg-zinc-900 border border-zinc-300 dark:border-zinc-700 text-sm focus:outline-none focus:border-brand-500`}
+                        />
+                      </div>
                     </div>
-                  </div>
+
+                    <div>
+                      <label className="block text-xs font-bold mb-1">{isRTL ? 'تأكيد كلمة المرور *' : 'Confirm Password *'}</label>
+                      <div className="relative">
+                        <Lock className={`w-4 h-4 text-zinc-400 absolute ${isRTL ? 'right-3' : 'left-3'} top-1/2 -translate-y-1/2`} />
+                        <input
+                          type="password"
+                          required
+                          minLength={8}
+                          value={formData.password_confirmation}
+                          onChange={(e) => setFormData({ ...formData, password_confirmation: e.target.value })}
+                          className={`w-full ${isRTL ? 'pr-9 pl-3' : 'pl-9 pr-3'} py-2 rounded-xl bg-hub-light dark:bg-zinc-900 border border-zinc-300 dark:border-zinc-700 text-sm focus:outline-none focus:border-brand-500`}
+                        />
+                      </div>
+                    </div>
+                  </>
                 )}
               </div>
 
@@ -564,7 +652,6 @@ export default function Users() {
         </div>
       )}
 
-      {/* نافذة إعادة تعيين كلمة المرور */}
       {resetModalUser && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
           <div className="bg-white dark:bg-hub-card w-full max-w-md rounded-2xl border border-zinc-200 dark:border-zinc-800 p-6 shadow-2xl">

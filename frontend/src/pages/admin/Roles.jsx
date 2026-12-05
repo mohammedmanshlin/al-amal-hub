@@ -10,60 +10,16 @@ import {
   Lock,
 } from 'lucide-react';
 import api from '../../api/axios';
+import { useLanguage } from '../../context/LanguageContext';
 
-// بيانات افتراضية مطابقة لصلاحيات routes/api.php للعرض عند توقف السيرفر
-const MOCK_PERMISSIONS = [
-  { id: 1, name: 'users.view', description: 'عرض المستخدمين' },
-  { id: 2, name: 'users.create', description: 'إضافة مستخدمين' },
-  { id: 3, name: 'users.update', description: 'تعديل المستخدمين' },
-  { id: 4, name: 'users.deactivate', description: 'تفعيل/تعطيل الحسابات' },
-  { id: 5, name: 'roles.manage', description: 'إدارة الأدوار والصلاحيات' },
-  { id: 6, name: 'customers.view', description: 'عرض العملاء' },
-  { id: 7, name: 'customers.create', description: 'إضافة عملاء جدد' },
-  { id: 8, name: 'customers.update', description: 'تعديل بيانات العملاء' },
-  { id: 9, name: 'spaces.view', description: 'عرض المساحات والقاعات' },
-  { id: 10, name: 'spaces.create', description: 'إضافة مساحات جديدة' },
-  { id: 11, name: 'bookings.view', description: 'عرض الحجوزات' },
-  { id: 12, name: 'bookings.create', description: 'إنشاء حجز' },
-  { id: 13, name: 'bookings.confirm', description: 'تأكيد أو رفض الحجوزات' },
-  { id: 14, name: 'invoices.view', description: 'عرض الفواتير' },
-  { id: 15, name: 'invoices.create', description: 'إصدار الفواتير' },
-  { id: 16, name: 'payments.create', description: 'تسجيل المدفوعات' },
-  { id: 17, name: 'reports_operational.view', description: 'التقارير التشغيلية' },
-  { id: 18, name: 'reports_financial.view', description: 'التقارير المالية' },
-];
-
-const MOCK_ROLES = [
-  {
-    id: 1,
-    name: 'Admin',
-    description: 'مدير النظام الكامل — يمتلك كافة الصلاحيات الإدارية والمالية',
-    users_count: 1,
-    permissions: MOCK_PERMISSIONS.map((p) => p.id),
-  },
-  {
-    id: 2,
-    name: 'Operations Manager',
-    description: 'مدير التشغيل — يدير المساحات والحجوزات والبرامج التدريبية',
-    users_count: 2,
-    permissions: [6, 7, 8, 9, 10, 11, 12, 13, 17],
-  },
-  {
-    id: 3,
-    name: 'Accountant',
-    description: 'المحاسب — يدير الفواتير والمدفوعات والمصروفات والتقارير المالية',
-    users_count: 1,
-    permissions: [6, 14, 15, 16, 18],
-  },
-];
-
-// ترجمة أسماء الوحدات للعرض العربي الواضح
 const MODULE_LABELS = {
   users: 'إدارة المستخدمين',
   roles: 'الأدوار والصلاحيات',
   customers: 'إدارة العملاء',
+  'customer-requests': 'طلبات العملاء',
+  contracts: 'العقود',
   catalog: 'الخدمات والباقات',
-  subscriptions: 'العقود والاشتراكات',
+  subscriptions: 'الاشتراكات',
   spaces: 'المساحات والقاعات',
   bookings: 'الحجوزات والجدولة',
   programs: 'البرامج التدريبية',
@@ -72,17 +28,30 @@ const MODULE_LABELS = {
   expenses: 'المصروفات',
   reports_operational: 'التقارير التشغيلية',
   reports_financial: 'التقارير المالية',
+  reports: 'التقارير',
   dashboard: 'لوحة المعلومات',
   settings: 'إعدادات النظام',
   audit: 'سجل التدقيق',
 };
 
+const getRoleName = (role) => {
+  if (!role) return '';
+  return typeof role === 'string' ? role : role.name || '';
+};
+
 export default function Roles() {
-  // التحقق من صلاحية المستخدم الحالي داخل المكون
+  const { translateRole, isRTL } = useLanguage();
+
   const currentUser = JSON.parse(localStorage.getItem('alamal_user') || '{}');
+  const currentRoleName = getRoleName(currentUser?.role || currentUser?.role_name);
+  const userPerms = Array.isArray(currentUser?.permissions)
+    ? currentUser.permissions.map((p) => (typeof p === 'string' ? p : p?.code || p?.name)).filter(Boolean)
+    : [];
+
   const canManageRoles =
-    currentUser?.role?.name === 'Admin' ||
-    (currentUser?.permissions || []).includes('roles.manage');
+    ['SYS_ADMIN', 'MANAGEMENT', 'ADMIN', 'Admin'].includes(currentRoleName) ||
+    userPerms.includes('*') ||
+    userPerms.includes('roles.manage');
 
   const [roles, setRoles] = useState([]);
   const [permissions, setPermissions] = useState([]);
@@ -90,38 +59,50 @@ export default function Roles() {
   const [selectedPermIds, setSelectedPermIds] = useState([]);
 
   const [loading, setLoading] = useState(true);
+  const [errorMsg, setErrorMsg] = useState('');
   const [savingPerms, setSavingPerms] = useState(false);
-  const [isOfflineDemo, setIsOfflineDemo] = useState(false);
 
-  // نافذة إضافة / تعديل دور
   const [roleModalOpen, setRoleModalOpen] = useState(false);
   const [editingRole, setEditingRole] = useState(null);
   const [roleForm, setRoleForm] = useState({ name: '', description: '' });
   const [savingRole, setSavingRole] = useState(false);
 
-  // جلب الأدوار والصلاحيات
+  const selectRole = (role) => {
+    setSelectedRole(role);
+    const ids = (role.permissions || []).map((p) => (typeof p === 'object' ? p.id : p));
+    setSelectedPermIds(ids);
+  };
+
   const fetchRolesAndPermissions = async () => {
     setLoading(true);
+    setErrorMsg('');
     try {
       const [rolesRes, permsRes] = await Promise.all([
         api.get('/roles'),
         api.get('/permissions'),
       ]);
-      const loadedRoles = rolesRes.data.data || rolesRes.data;
-      const loadedPerms = permsRes.data.data || permsRes.data;
+      const loadedRoles = rolesRes.data?.data ?? rolesRes.data ?? [];
+      const loadedPerms = permsRes.data?.data ?? permsRes.data ?? [];
 
-      setRoles(loadedRoles);
-      setPermissions(loadedPerms);
-      setIsOfflineDemo(false);
+      const safeRoles = Array.isArray(loadedRoles) ? loadedRoles : [];
+      const safePerms = Array.isArray(loadedPerms) ? loadedPerms : [];
 
-      if (loadedRoles.length > 0) {
-        selectRole(loadedRoles[0]);
+      setRoles(safeRoles);
+      setPermissions(safePerms);
+
+      if (safeRoles.length > 0) {
+        const currentSelectedId = selectedRole?.id;
+        const matched = safeRoles.find((r) => r.id === currentSelectedId) || safeRoles[0];
+        selectRole(matched);
+      } else {
+        setSelectedRole(null);
+        setSelectedPermIds([]);
       }
-    } catch {
-      setRoles(MOCK_ROLES);
-      setPermissions(MOCK_PERMISSIONS);
-      setIsOfflineDemo(true);
-      selectRole(MOCK_ROLES[0]);
+    } catch (err) {
+      setErrorMsg(
+        err.response?.data?.message ||
+          (isRTL ? 'تعذر جلب الأدوار والصلاحيات من الخادم' : 'Failed to load roles and permissions')
+      );
     } finally {
       setLoading(false);
     }
@@ -131,14 +112,6 @@ export default function Roles() {
     fetchRolesAndPermissions();
   }, []);
 
-  // تحديد دور لعرض صلاحياته
-  const selectRole = (role) => {
-    setSelectedRole(role);
-    const ids = (role.permissions || []).map((p) => (typeof p === 'object' ? p.id : p));
-    setSelectedPermIds(ids);
-  };
-
-  // تبديل صلاحية واحدة (مسموح فقط لمن يملك الصلاحية)
   const togglePermission = (permId) => {
     if (!canManageRoles) return;
     setSelectedPermIds((prev) =>
@@ -146,36 +119,27 @@ export default function Roles() {
     );
   };
 
-  // تجميع الصلاحيات حسب اسم الوحدة
   const groupedPermissions = permissions.reduce((acc, perm) => {
-    const prefix = perm.name.split('.')[0];
+    const codeStr = perm.code || perm.name || 'general';
+    const prefix = codeStr.split('.')[0] || 'general';
     if (!acc[prefix]) acc[prefix] = [];
     acc[prefix].push(perm);
     return acc;
   }, {});
 
-  // حفظ تعديلات الصلاحيات للدور المحدد
   const handleSavePermissions = async () => {
     if (!selectedRole || !canManageRoles) return;
     setSavingPerms(true);
     try {
-      if (isOfflineDemo) {
-        setRoles((prev) =>
-          prev.map((r) =>
-            r.id === selectedRole.id ? { ...r, permissions: selectedPermIds } : r
-          )
-        );
-        alert('تم تحديث صلاحيات الدور بنجاح (وضع المعاينة)');
-        return;
-      }
-
       await api.put(`/roles/${selectedRole.id}/permissions`, {
         permissions: selectedPermIds,
       });
       await fetchRolesAndPermissions();
-      alert('تم حفظ صلاحيات الدور بنجاح');
+      alert(isRTL ? 'تم حفظ صلاحيات الدور بنجاح' : 'Role permissions saved successfully');
     } catch (err) {
-      alert(err.response?.data?.message || 'حدث خطأ أثناء حفظ الصلاحيات');
+      const errs = err.response?.data?.errors;
+      const details = errs ? Object.values(errs).flat().join(' - ') : '';
+      alert(details || err.response?.data?.message || 'حدث خطأ أثناء حفظ الصلاحيات');
     } finally {
       setSavingPerms(false);
     }
@@ -192,7 +156,7 @@ export default function Roles() {
     e.stopPropagation();
     if (!canManageRoles) return;
     setEditingRole(role);
-    setRoleForm({ name: role.name, description: role.description || '' });
+    setRoleForm({ name: role.name || '', description: role.description || '' });
     setRoleModalOpen(true);
   };
 
@@ -201,34 +165,21 @@ export default function Roles() {
     if (!canManageRoles) return;
     setSavingRole(true);
     try {
-      if (isOfflineDemo) {
-        if (editingRole) {
-          setRoles((prev) =>
-            prev.map((r) => (r.id === editingRole.id ? { ...r, ...roleForm } : r))
-          );
-        } else {
-          const newRole = {
-            id: Date.now(),
-            ...roleForm,
-            users_count: 0,
-            permissions: [],
-          };
-          setRoles((prev) => [...prev, newRole]);
-          selectRole(newRole);
-        }
-        setRoleModalOpen(false);
-        return;
-      }
-
+      const payload = {
+        name: roleForm.name.trim(),
+        description: roleForm.description.trim() || null,
+      };
       if (editingRole) {
-        await api.put(`/roles/${editingRole.id}`, roleForm);
+        await api.put(`/roles/${editingRole.id}`, payload);
       } else {
-        await api.post('/roles', roleForm);
+        await api.post('/roles', payload);
       }
       await fetchRolesAndPermissions();
       setRoleModalOpen(false);
     } catch (err) {
-      alert(err.response?.data?.message || 'تعذر حفظ بيانات الدور');
+      const errs = err.response?.data?.errors;
+      const details = errs ? Object.values(errs).flat().join(' - ') : '';
+      alert(details || err.response?.data?.message || 'تعذر حفظ بيانات الدور');
     } finally {
       setSavingRole(false);
     }
@@ -236,26 +187,29 @@ export default function Roles() {
 
   return (
     <div className="space-y-6">
-      {isOfflineDemo && (
-        <div className="p-3.5 rounded-xl bg-brand-500/15 border border-brand-500/40 text-brand-900 dark:text-brand-200 text-xs sm:text-sm">
-          وضع المعاينة التفاعلية: سيرفر Laravel غير مشغّل حالياً، يتم عرض الأدوار والصلاحيات الافتراضية المطابقة لـ API النظام.
-        </div>
-      )}
-
       {!canManageRoles && (
         <div className="p-3.5 rounded-xl bg-red-500/10 border border-red-500/30 text-red-600 dark:text-red-400 text-xs sm:text-sm font-semibold">
-          وضع العرض فقط: حسابك الحالي ({currentUser?.role?.name || 'مستخدم'}) لا يملك صلاحية تعديل الأدوار أو الصلاحيات.
+          {isRTL
+            ? `وضع العرض فقط: حسابك الحالي (${translateRole(currentRoleName) || 'مستخدم'}) لا يملك صلاحية تعديل الأدوار أو الصلاحيات.`
+            : `Read-only mode: Your current role (${translateRole(currentRoleName) || 'User'}) cannot manage roles or permissions.`}
         </div>
       )}
 
-      {/* رأس الصفحة */}
+      {errorMsg && (
+        <div className="p-3.5 rounded-xl bg-red-500/10 border border-red-500/30 text-red-600 dark:text-red-400 text-sm">
+          {errorMsg}
+        </div>
+      )}
+
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold text-zinc-900 dark:text-zinc-100">
-            الأدوار والصلاحيات
+            {isRTL ? 'الأدوار والصلاحيات' : 'Roles & Permissions'}
           </h1>
           <p className="text-sm text-zinc-500 dark:text-zinc-400 mt-0.5">
-            تحديد المسميات الرقابية وتخصيص صلاحيات الوصول لكل وحدة في النظام
+            {isRTL
+              ? 'تحديد المسميات الرقابية وتخصيص صلاحيات الوصول لكل وحدة في النظام'
+              : 'Manage system roles and assign module permissions'}
           </p>
         </div>
 
@@ -265,18 +219,21 @@ export default function Roles() {
             className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-brand-500 hover:bg-brand-600 text-zinc-950 font-bold text-sm shadow-lg shadow-brand-500/20 transition cursor-pointer shrink-0"
           >
             <Plus className="w-4 h-4" />
-            <span>إضافة دور جديد</span>
+            <span>{isRTL ? 'إضافة دور جديد' : 'Add New Role'}</span>
           </button>
         )}
       </div>
 
       {loading ? (
         <div className="bg-white dark:bg-hub-card rounded-2xl border border-zinc-200 dark:border-zinc-800 p-10 text-center text-zinc-500">
-          جاري تحميل الأدوار والصلاحيات...
+          {isRTL ? 'جاري تحميل الأدوار والصلاحيات...' : 'Loading roles and permissions...'}
+        </div>
+      ) : roles.length === 0 ? (
+        <div className="bg-white dark:bg-hub-card rounded-2xl border border-zinc-200 dark:border-zinc-800 p-10 text-center text-zinc-500">
+          {isRTL ? 'لا توجد أدوار مسجلة في النظام حالياً' : 'No roles found'}
         </div>
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-          {/* العمود الأيمن: قائمة الأدوار */}
           <div className="lg:col-span-4 space-y-3">
             {roles.map((role) => {
               const isSelected = selectedRole?.id === role.id;
@@ -303,11 +260,11 @@ export default function Roles() {
                       </div>
                       <div>
                         <h3 className="font-bold text-zinc-900 dark:text-zinc-100">
-                          {role.name}
+                          {translateRole(role.name)}
                         </h3>
                         <span className="inline-flex items-center gap-1 text-xs text-zinc-500">
                           <Users className="w-3 h-3" />
-                          {role.users_count ?? 0} مستخدمين
+                          {role.users_count ?? 0} {isRTL ? 'مستخدمين' : 'users'}
                         </span>
                       </div>
                     </div>
@@ -315,7 +272,7 @@ export default function Roles() {
                     {canManageRoles && (
                       <button
                         onClick={(e) => openEditRole(e, role)}
-                        title="تعديل اسم ووصف الدور"
+                        title={isRTL ? 'تعديل اسم ووصف الدور' : 'Edit Role'}
                         className="p-1.5 rounded-lg text-zinc-400 hover:text-brand-600 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition cursor-pointer"
                       >
                         <Edit3 className="w-4 h-4" />
@@ -333,7 +290,6 @@ export default function Roles() {
             })}
           </div>
 
-          {/* العمود الأيسر: مصفوفة الصلاحيات للدور المحدد */}
           <div className="lg:col-span-8 bg-white dark:bg-hub-card rounded-2xl border border-zinc-200 dark:border-zinc-800 p-6 shadow-sm">
             {selectedRole ? (
               <>
@@ -342,13 +298,16 @@ export default function Roles() {
                     <div className="flex items-center gap-2">
                       <Lock className="w-4 h-4 text-brand-500" />
                       <h2 className="text-lg font-bold">
-                        صلاحيات دور: <span className="text-brand-600 dark:text-brand-400">{selectedRole.name}</span>
+                        {isRTL ? 'صلاحيات دور:' : 'Permissions for:'}{' '}
+                        <span className="text-brand-600 dark:text-brand-400">
+                          {translateRole(selectedRole.name)}
+                        </span>
                       </h2>
                     </div>
                     <p className="text-xs text-zinc-500 mt-1">
-                      {canManageRoles
-                        ? `حدّد العمليات المسموح بها لهذا الدور (${selectedPermIds.length} صلاحية مفعّلة)`
-                        : `عرض العمليات المسموح بها لهذا الدور (${selectedPermIds.length} صلاحية مفعّلة)`}
+                      {isRTL
+                        ? `عدد الصلاحيات المحددة لهذا الدور: ${selectedPermIds.length}`
+                        : `Selected permissions for this role: ${selectedPermIds.length}`}
                     </p>
                   </div>
 
@@ -359,12 +318,15 @@ export default function Roles() {
                       className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-brand-500 hover:bg-brand-600 text-zinc-950 font-bold text-sm shadow-md transition cursor-pointer disabled:opacity-60"
                     >
                       <Save className="w-4 h-4" />
-                      <span>{savingPerms ? 'جاري الحفظ...' : 'حفظ الصلاحيات'}</span>
+                      <span>
+                        {savingPerms
+                          ? isRTL ? 'جاري الحفظ...' : 'Saving...'
+                          : isRTL ? 'حفظ الصلاحيات' : 'Save Permissions'}
+                      </span>
                     </button>
                   )}
                 </div>
 
-                {/* عرض الصلاحيات مجمعة حسب الوحدات */}
                 <div className="mt-6 grid grid-cols-1 md:grid-cols-2 gap-4">
                   {Object.entries(groupedPermissions).map(([moduleKey, modulePerms]) => (
                     <div
@@ -378,6 +340,7 @@ export default function Roles() {
                       <div className="space-y-2.5">
                         {modulePerms.map((perm) => {
                           const checked = selectedPermIds.includes(perm.id);
+                          const labelText = perm.description || perm.name || perm.code;
                           return (
                             <label
                               key={perm.id}
@@ -387,7 +350,7 @@ export default function Roles() {
                               }`}
                             >
                               <span className="text-xs sm:text-sm text-zinc-700 dark:text-zinc-300 group-hover:text-zinc-950 dark:group-hover:text-white transition">
-                                {perm.description || perm.name}
+                                {labelText}
                               </span>
 
                               <span
@@ -409,20 +372,23 @@ export default function Roles() {
               </>
             ) : (
               <p className="text-center text-zinc-500 py-10">
-                اختر دوراً من القائمة لعرض وتعديل صلاحياته.
+                {isRTL
+                  ? 'اختر دوراً من القائمة لعرض وتعديل صلاحياته.'
+                  : 'Select a role from the list to view or update its permissions.'}
               </p>
             )}
           </div>
         </div>
       )}
 
-      {/* نافذة إضافة / تعديل دور */}
       {roleModalOpen && canManageRoles && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
           <div className="bg-white dark:bg-hub-card w-full max-w-md rounded-2xl border border-zinc-200 dark:border-zinc-800 shadow-2xl overflow-hidden">
             <div className="px-6 py-4 border-b border-zinc-200 dark:border-zinc-800 flex items-center justify-between">
               <h2 className="text-lg font-bold">
-                {editingRole ? 'تعديل بيانات الدور' : 'إضافة دور جديد'}
+                {editingRole
+                  ? isRTL ? 'تعديل بيانات الدور' : 'Edit Role'
+                  : isRTL ? 'إضافة دور جديد' : 'Add New Role'}
               </h2>
               <button
                 onClick={() => setRoleModalOpen(false)}
@@ -434,24 +400,33 @@ export default function Roles() {
 
             <form onSubmit={handleSaveRole} className="p-6 space-y-4">
               <div>
-                <label className="block text-xs font-bold mb-1">اسم الدور *</label>
+                <label className="block text-xs font-bold mb-1">
+                  {isRTL ? 'اسم الدور (الكود في النظام) *' : 'Role Name *'}
+                </label>
                 <input
                   type="text"
                   required
+                  dir="ltr"
                   value={roleForm.name}
                   onChange={(e) => setRoleForm({ ...roleForm, name: e.target.value })}
-                  placeholder="مثال: Program Coordinator"
+                  placeholder="PROGRAM_COORDINATOR"
                   className="w-full px-3.5 py-2 rounded-xl bg-hub-light dark:bg-zinc-900 border border-zinc-300 dark:border-zinc-700 text-sm focus:outline-none focus:border-brand-500"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-bold mb-1">وصف الدور ومهامه</label>
+                <label className="block text-xs font-bold mb-1">
+                  {isRTL ? 'وصف الدور ومهامه' : 'Description'}
+                </label>
                 <textarea
                   rows={3}
                   value={roleForm.description}
                   onChange={(e) => setRoleForm({ ...roleForm, description: e.target.value })}
-                  placeholder="وصف مختصر لمسؤوليات هذا الدور في الحاضنة..."
+                  placeholder={
+                    isRTL
+                      ? 'وصف مختصر لمسؤوليات هذا الدور في الحاضنة...'
+                      : 'Brief description of this role...'
+                  }
                   className="w-full px-3.5 py-2 rounded-xl bg-hub-light dark:bg-zinc-900 border border-zinc-300 dark:border-zinc-700 text-sm focus:outline-none focus:border-brand-500"
                 />
               </div>
@@ -462,14 +437,16 @@ export default function Roles() {
                   onClick={() => setRoleModalOpen(false)}
                   className="px-4 py-2 rounded-xl border border-zinc-300 dark:border-zinc-700 text-sm font-semibold cursor-pointer"
                 >
-                  إلغاء
+                  {isRTL ? 'إلغاء' : 'Cancel'}
                 </button>
                 <button
                   type="submit"
                   disabled={savingRole}
                   className="px-5 py-2 rounded-xl bg-brand-500 hover:bg-brand-600 text-zinc-950 font-bold text-sm cursor-pointer"
                 >
-                  {savingRole ? 'جاري الحفظ...' : 'حفظ الدور'}
+                  {savingRole
+                    ? isRTL ? 'جاري الحفظ...' : 'Saving...'
+                    : isRTL ? 'حفظ الدور' : 'Save Role'}
                 </button>
               </div>
             </form>
