@@ -1,0 +1,15 @@
+export const ROUTE_KEYS = {
+  ROOT: '/p/a19f0e',
+  DASHBOARD: '/p/a19f0e/d84c2b',
+  USERS: '/p/a19f0e/u73e91',
+  ROLES: '/p/a19f0e/r52a08',
+  CUSTOMERS: '/p/a19f0e/c61b47',
+  SUBSCRIPTIONS: '/p/a19f0e/s39d12',
+  SPACES: '/p/a19f0e/m80f64',
+  BOOKINGS: '/p/a19f0e/b27e53',
+  PROGRAMS: '/p/a19f0e/g95c18',
+  BILLING: '/p/a19f0e/f48a70',
+  REPORTS: '/p/a19f0e/t14b89',
+  AUDIT_LOGS: '/p/a19f0e/l67d35',
+  SETTINGS: '/p/a19f0e/k03e26',
+};
